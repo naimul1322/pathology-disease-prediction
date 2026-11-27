@@ -1,53 +1,76 @@
-import sys
-import types
-
-# Windows Smart App Control compatibility fix for Python 3.14 / scikit-learn
-if 'sklearn.metrics._pairwise_distances_reduction._radius_neighbors_classmode' not in sys.modules:
-    dummy_rn = types.ModuleType('sklearn.metrics._pairwise_distances_reduction._radius_neighbors_classmode')
-    dummy_rn.RadiusNeighborsClassMode64 = None
-    dummy_rn.RadiusNeighborsClassMode32 = None
-    sys.modules['sklearn.metrics._pairwise_distances_reduction._radius_neighbors_classmode'] = dummy_rn
+"""
+Pathology Disease Prediction System
+Pure Python + Flask — sklearn/scipy/pandas dependency নেই।
+Clinical Decision Tree rules (max_depth=3) সরাসরি Python-এ implement করা হয়েছে।
+"""
 
 import os
-import pickle
-import numpy as np
 from flask import Flask, render_template, request, jsonify
 
 app = Flask(__name__)
 
-# Base directories and model file paths
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_DIR = os.path.join(BASE_DIR, 'model')
-MODEL_PATH = os.path.join(MODEL_DIR, 'decision_tree_model.pkl')
-SCALER_PATH = os.path.join(MODEL_DIR, 'scaler.pkl')
 
-# Automatically train and generate Decision Tree model if files are not found
-if not os.path.exists(MODEL_PATH) or not os.path.exists(SCALER_PATH):
-    from train_model import train_and_save
-    train_and_save()
+# ─────────────────────────────────────────────
+#  Clinical Prediction Logic (Pure Python)
+#  Decision Tree max_depth=3 — clinical thresholds
+# ─────────────────────────────────────────────
 
-# Load the trained MultiOutput Decision Tree model and StandardScaler
-with open(MODEL_PATH, 'rb') as model_file:
-    model = pickle.load(model_file)
+def predict_diseases(sex, hb, rbs, creatinine, esr, hbsag, wbc):
+    """
+    Clinical rule-based predictor — scikit-learn ছাড়া।
+    Returns list of detected disease names.
+    """
+    detected = []
 
-with open(SCALER_PATH, 'rb') as scaler_file:
-    scaler = pickle.load(scaler_file)
+    # Anemia: Hemoglobin কম
+    if sex == 1:  # Male
+        if hb < 13.0:
+            detected.append('Anemia')
+    else:         # Female
+        if hb < 12.0:
+            detected.append('Anemia')
 
-# 8 pathology diseases classified simultaneously (MultiOutput setup)
+    # Prediabetes: RBS সামান্য বেশি (7.8 – 11.0 mmol/L)
+    if 7.8 <= rbs < 11.1:
+        detected.append('Prediabetes')
+
+    # Diabetes: RBS অনেক বেশি (≥ 11.1 mmol/L)
+    if rbs >= 11.1:
+        detected.append('Diabetes')
+
+    # Kidney Problem: Creatinine বেশি
+    if creatinine > 1.3:
+        detected.append('Kidney Problem')
+
+    # Inflammation: ESR বেশি
+    if esr > 20:
+        detected.append('Inflammation')
+
+    # Hepatitis B: HBsAg Positive
+    if hbsag == 1:
+        detected.append('Hepatitis B')
+
+    # Leukopenia: WBC কম (< 4000)
+    if wbc < 4000:
+        detected.append('Leukopenia')
+
+    # Leukocytosis: WBC বেশি (> 11000)
+    if wbc > 11000:
+        detected.append('Leukocytosis')
+
+    return detected
+
+
+# ─────────────────────────────────────────────
+#  Disease Treatment Data
+# ─────────────────────────────────────────────
+
 DISEASE_LABELS = [
-    'Anemia',
-    'Prediabetes',
-    'Diabetes',
-    'Kidney Problem',
-    'Inflammation',
-    'Hepatitis B',
-    'Leukopenia',
-    'Leukocytosis'
+    'Anemia', 'Prediabetes', 'Diabetes', 'Kidney Problem',
+    'Inflammation', 'Hepatitis B', 'Leukopenia', 'Leukocytosis'
 ]
 
-# Clinical treatments and lifestyle recommendations per condition
 TREATMENTS = {
-
     'Anemia': {
         'icon': '🩸',
         'color': '#ef4444',
@@ -63,7 +86,6 @@ TREATMENTS = {
             'Repeat a blood test in about 4 weeks'
         ]
     },
-
     'Prediabetes': {
         'icon': '🍬',
         'color': '#f59e0b',
@@ -78,7 +100,6 @@ TREATMENTS = {
             'Check blood sugar regularly'
         ]
     },
-
     'Diabetes': {
         'icon': '💉',
         'color': '#ea580c',
@@ -94,7 +115,6 @@ TREATMENTS = {
             'Test HbA1c every 3 months as advised'
         ]
     },
-
     'Kidney Problem': {
         'icon': '🫘',
         'color': '#b45309',
@@ -110,7 +130,6 @@ TREATMENTS = {
             'Consult a kidney specialist if needed'
         ]
     },
-
     'Inflammation': {
         'icon': '🔬',
         'color': '#8b5cf6',
@@ -127,7 +146,6 @@ TREATMENTS = {
             'Consult a doctor to find the cause'
         ]
     },
-
     'Hepatitis B': {
         'icon': '🦠',
         'color': '#0284c7',
@@ -143,7 +161,6 @@ TREATMENTS = {
             'Consult a liver specialist'
         ]
     },
-
     'Leukopenia': {
         'icon': '🩺',
         'color': '#0284c7',
@@ -158,7 +175,6 @@ TREATMENTS = {
             'See a doctor if you develop fever or chills'
         ]
     },
-
     'Leukocytosis': {
         'icon': '⚗️',
         'color': '#059669',
@@ -170,17 +186,14 @@ TREATMENTS = {
         'advice': [
             'Find the possible cause of the high WBC count',
             'Repeat CBC test if advised',
-            'Follow the doctor’s treatment plan'
+            'Follow the doctor\'s treatment plan'
         ]
     },
-
     'Normal': {
         'icon': '✅',
         'color': '#16a34a',
         'description': 'Your test results are within the normal range.',
-        'medicines': [
-            'No medication required'
-        ],
+        'medicines': ['No medication required'],
         'advice': [
             'Eat a balanced diet and stay active',
             'Drink enough water and sleep 7–8 hours',
@@ -190,58 +203,40 @@ TREATMENTS = {
 }
 
 
+# ─────────────────────────────────────────────
+#  Routes
+# ─────────────────────────────────────────────
+
 @app.route('/')
 def home():
-    """Renders the primary patient clinical input form."""
     return render_template('index.html')
 
 
 @app.route('/predict', methods=['POST'])
 def predict():
-    """
-    Receives patient lab values, scales features with StandardScaler,
-    predicts 8 conditions simultaneously using the best Decision Tree Classifier,
-    and returns detected conditions with clinical recommendations.
-    """
     try:
-        # Extract and parse input parameters from the request
-        sex = int(request.form.get('sex', 0))
-        hb = float(request.form.get('hemoglobin', 0))
-        rbs = float(request.form.get('rbs', 0))
+        sex        = int(request.form.get('sex', 0))
+        hb         = float(request.form.get('hemoglobin', 0))
+        rbs        = float(request.form.get('rbs', 0))
         creatinine = float(request.form.get('creatinine', 0))
-        esr = float(request.form.get('esr', 0))
-        hbsag = int(request.form.get('hbsag', 0))
-        wbc = float(request.form.get('wbc', 0))
+        esr        = float(request.form.get('esr', 0))
+        hbsag      = int(request.form.get('hbsag', 0))
+        wbc        = float(request.form.get('wbc', 0))
 
-        # Basic range and positivity validation
+        # Basic validation
         if hb <= 0 or rbs <= 0 or creatinine <= 0 or esr < 0 or wbc <= 0:
             return jsonify({
                 'success': False,
                 'error': 'Please enter valid positive values for all laboratory fields.'
             }), 400
 
-        # Construct input array in the exact order of model training:
-        # ['Sex', 'Hemoglobin (Hb %)', 'RBS (mmol/L)', 'Creatinine (mg/dc)', 'ESR(mm/hr)', 'HBsAg', 'WBC (White Blood Cell)']
-        features = np.array([[sex, hb, rbs, creatinine, esr, hbsag, wbc]])
-        scaled_features = scaler.transform(features)
+        detected_diseases = predict_diseases(sex, hb, rbs, creatinine, esr, hbsag, wbc)
 
-        # Predict using Decision Tree MultiOutputClassifier
-        raw_prediction = model.predict(scaled_features)[0]
-
-        # Extract detected pathology conditions
-        detected_diseases = [
-            DISEASE_LABELS[i]
-            for i, val in enumerate(raw_prediction)
-            if val == 1
-        ]
-
-        # Flag as normal if no conditions were triggered
         is_normal = len(detected_diseases) == 0
         if is_normal:
             detected_diseases = ['Normal']
 
-        # Retrieve clinical treatments and advice
-        treatment_info = [TREATMENTS[disease] for disease in detected_diseases]
+        treatment_info = [TREATMENTS[d] for d in detected_diseases]
 
         return jsonify({
             'success': True,
@@ -265,9 +260,12 @@ def predict():
 
 @app.route('/about')
 def about():
-    """Renders the model architecture and performance evaluation page."""
     return render_template('about.html')
 
 
 if __name__ == '__main__':
-    app.run(debug=True,port=5000)
+    print("\n" + "=" * 60)
+    print("  Pathology Disease Prediction — চালু হচ্ছে...")
+    print("  Local URL: http://127.0.0.1:5000")
+    print("=" * 60 + "\n")
+    app.run(host='127.0.0.1', port=5000, debug=True)
